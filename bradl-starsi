@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Brawl Custom Arena</title>
+    <script src="https://telegram.org"></script>
+    <!-- Заглушка/скрипт для AdsGram -->
+    <script src="https://adsgram.ai"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background: #1a1c2c; color: #fff; overflow: hidden; width: 100vw; height: 100vh; display: flex; flex-direction: column; }
+        
+        /* Верхняя панель валюты */
+        .top-bar { display: flex; justify-content: space-between; align-items: center; padding: 10px 15px; background: #11131f; border-bottom: 2px solid #292d47; z-index: 10; }
+        .currency { display: flex; gap: 15px; font-weight: bold; font-size: 16px; }
+        .coins { color: #ffd700; }
+        .gems { color: #00f2fe; }
+        
+        /* Экраны */
+        .screen { display: none; flex: 1; flex-direction: column; padding: 15px; overflow-y: auto; }
+        .screen.active { display: flex; }
+
+        /* Лобби */
+        .lobby-center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+        .brawler-preview { width: 120px; height: 120px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 48px; margin-bottom: 15px; border: 4px solid #fff; box-shadow: 0 0 20px rgba(255,255,255,0.2); }
+        .brawler-title { font-size: 24px; font-weight: 800; margin-bottom: 5px; }
+        .brawler-desc { font-size: 14px; color: #a0a8c0; max-width: 300px; margin-bottom: 20px; }
+        
+        .btn { padding: 12px 24px; border: none; border-radius: 12px; font-size: 16px; font-weight: bold; cursor: pointer; transition: 0.15s; text-transform: uppercase; }
+        .btn:active { transform: scale(0.95); }
+        .btn-play { background: linear-gradient(45deg, #ff9a00, #ff5e00); color: #fff; font-size: 20px; padding: 15px 40px; box-shadow: 0 4px 15px rgba(255, 94, 0, 0.4); }
+        .btn-upgrade { background: #28a745; color: #fff; margin-top: 10px; }
+        .btn-ad { background: #8a2be2; color: #fff; margin-top: 10px; font-size: 14px; }
+
+        /* Сетка бойцов и магазина */
+        .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; padding-bottom: 20px; }
+        .card { background: #25283d; border-radius: 12px; padding: 12px; text-align: center; border: 2px solid #353954; display: flex; flex-direction: column; justify-content: space-between; }
+        .card.selected { border-color: #ffd700; background: #2f334d; }
+        .card.locked { opacity: 0.5; filter: grayscale(0.8); }
+        .card-icon { font-size: 32px; margin-bottom: 5px; }
+        .card-name { font-weight: bold; font-size: 15px; }
+        .card-lvl { font-size: 12px; color: #ffd700; margin: 4px 0; }
+
+        /* Нижнее меню */
+        .nav-bar { display: flex; background: #11131f; border-top: 2px solid #292d47; }
+        .nav-btn { flex: 1; padding: 15px; text-align: center; font-weight: bold; cursor: pointer; color: #8892b0; }
+        .nav-btn.active { color: #ffd700; background: #1c1f33; }
+
+        /* Игровой экран (Canvas) */
+        #game-screen { padding: 0; position: relative; }
+        canvas { background: #2b3044; display: block; width: 100%; height: 100%; }
+        .hud { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; pointer-events: none; font-weight: bold; text-shadow: 1px 1px 2px #000; }
+        .controls-hint { position: absolute; bottom: 15px; width: 100%; text-align: center; font-size: 12px; color: rgba(255,255,255,0.6); pointer-events: none; }
+        .ult-btn { position: absolute; bottom: 30px; right: 30px; width: 70px; height: 70px; border-radius: 50%; background: #444; border: 3px solid #777; color: #fff; font-weight: bold; display: flex; align-items: center; justify-content: center; opacity: 0.5; pointer-events: none; }
+        .ult-btn.ready { background: radial-gradient(circle, #ffd700, #ff8c00); border-color: #fff; opacity: 1; pointer-events: auto; cursor: pointer; box-shadow: 0 0 15px #ffd700; }
+    </style>
+</head>
+<body>
+
+    <div class="top-bar">
+        <div style="font-weight: 900; letter-spacing: 1px;">BRAWL CUSTOM</div>
+        <div class="currency">
+            <span class="coins">🪙 <span id="ui-coins">200</span></span>
+            <span class="gems">💎 <span id="ui-gems">20</span></span>
+        </div>
+    </div>
+
+    <!-- ЭКРАН ЛОББИ -->
+    <div id="screen-lobby" class="screen active">
+        <div class="lobby-center">
+            <div class="brawler-preview" id="lobby-icon" style="background: #3a405a;">🔊</div>
+            <div class="brawler-title" id="lobby-name">Эхо</div>
+            <div style="color: #ffd700; font-weight: bold; margin-bottom: 8px;" id="lobby-lvl">Уровень 1</div>
+            <div class="brawler-desc" id="lobby-desc">Атакует звуковыми волнами. Ульта отталкивает врагов по кругу.</div>
+            
+            <button class="btn btn-play" onclick="startGame()">В БОЙ!</button>
+            <button class="btn btn-upgrade" id="btn-upgrade" onclick="upgradeCurrent()">Улучшить (🪙 100)</button>
+            <button class="btn btn-ad" onclick="watchAdReward()">📺 +100 Монет за рекламу</button>
+        </div>
+    </div>
+
+    <!-- ЭКРАН БОЙЦОВ -->
+    <div id="screen-brawlers" class="screen">
+        <h3 style="margin-bottom: 10px;">Твои бойцы</h3>
+        <div class="grid" id="brawlers-grid"></div>
+    </div>
+
+    <!-- ЭКРАН МАГАЗИНА -->
+    <div id="screen-shop" class="screen">
+        <h3 style="margin-bottom: 10px;">Магазин</h3>
+        <div class="grid">
+            <div class="card">
+                <div class="card-icon">📦</div>
+                <div class="card-name">Обычный ящик</div>
+                <div style="font-size: 12px; color: #aaa; margin: 5px 0;">Монеты или новый боец</div>
+                <button class="btn btn-upgrade" onclick="openBox('small')">🪙 100</button>
+            </div>
+            <div class="card">
+                <div class="card-icon">🧰</div>
+                <div class="card-name">Мегаящик</div>
+                <div style="font-size: 12px; color: #aaa; margin: 5px 0;">Высокий шанс на бойца!</div>
+                <button class="btn" style="background: #00b4d8; color:#fff;" onclick="openBox('mega')">💎 15</button>
+            </div>
+            <div class="card">
+                <div class="card-icon">🪙</div>
+                <div class="card-name">Горсть монет</div>
+                <div style="font-size: 12px; color: #aaa; margin: 5px 0;">+250 монет</div>
+                <button class="btn" style="background: #00b4d8; color:#fff;" onclick="buyCoins()">💎 10</button>
+            </div>
+            <div class="card">
+                <div class="card-icon">🎬</div>
+                <div class="card-name">Бесплатный бонус</div>
+                <div style="font-size: 12px; color: #aaa; margin: 5px 0;">+5 💎 за просмотр</div>
+                <button class="btn btn-ad" onclick="watchAdGems()">Смотреть</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ИГРОВОЙ ЭКРАН -->
+    <div id="game-screen" class="screen">
+        <div class="hud">
+            <div>HP: <span id="hud-hp">1000</span></div>
+            <div>Враги: <span id="hud-enemies">5</span></div>
+        </div>
+        <canvas id="gameCanvas"></canvas>
+        <div class="ult-btn" id="ult-btn" onclick="useUlt()">УЛЬТА</div>
+        <div class="controls-hint">Касайся/кликай по экрану: левая часть — идти, правая — стрелять (ПК: WASD + Мышь)</div>
+    </div>
+
+    <div class="nav-bar" id="nav-bar">
+        <div class="nav-btn active" onclick="switchTab('lobby', this)">Бой</div>
+        <div class="nav-btn" onclick="switchTab('brawlers', this)">Бойцы</div>
+        <div class="nav-btn" onclick="switchTab('shop', this)">Магазин</div>
+    </div>
+
+<script>
+    // Инициализация Telegram WebApp
+    if (window.Telegram && window.Telegram.WebApp) {
+        window.Telegram.WebApp.expand();
+    }
+
+    // База данных 10 бойцов
+    const BRAWLERS_DATA = [
+        { id: 0, name: "Эхо", icon: "🔊", color: "#4cc9f0", hp: 1000, dmg: 220, speed: 3.2, desc: "Звуковая волна. Ульта: ударный импульс вокруг себя." },
+        { id: 1, name: "Маятник", icon: "⏳", color: "#f72585", hp: 1100, dmg: 260, speed: 3.0, desc: "Раскачивающийся удар. Ульта: ускорение времени и скорости." },
+        { id: 2, name: "Скатерть", icon: "🍽️", color: "#ffbe0b", hp: 1300, dmg: 190, speed: 2.8, desc: "Накрывает врагов по площади. Ульта: лечит себя на 500 HP." },
+        { id: 3, name: "Бухгалтер", icon: "🧮", color: "#8ac926", hp: 950, dmg: 280, speed: 3.1, desc: "Точный расчёт счетов. Ульта: списание 40% HP ближайшему врагу." },
+        { id: 4, name: "Прыгунья", icon: "🦘", color: "#ff595e", hp: 900, dmg: 240, speed: 3.8, desc: "Быстрый стрелок. Ульта: резкий рывок вперёд с уроном." },
+        { id: 5, name: "Хамелеон", icon: "🦎", color: "#06d6a0", hp: 950, dmg: 250, speed: 3.5, desc: "Скрытный охотник. Ульта: временная невидимость и крит." },
+        { id: 6, name: "Дирижёр", icon: "🎼", color: "#9b5de5", hp: 1000, dmg: 210, speed: 3.2, desc: "Залп нот веером. Ульта: оглушает врагов вокруг." },
+        { id: 7, name: "Молотобой", icon: "🔨", color: "#e63946", hp: 1600, dmg: 340, speed: 2.6, desc: "Мощный танк. Ульта: сокрушительный удар по земле." },
+        { id: 8, name: "Мимикрия", icon: "🎭", color: "#f15bb5", hp: 1050, dmg: 230, speed: 3.3, desc: "Копирует стиль боя. Ульта: залп во все стороны." },
+        { id: 9, name: "Зерновоз", icon: "🚜", color: "#fb8500", hp: 1700, dmg: 200, speed: 2.5, desc: "Тяжёлый грузовик. Ульта: таран с отбрасыванием." }
+    ];
+
+    // Сохранение прогресса
+    let state = JSON.parse(localStorage.getItem('brawl_custom_save')) || {
+        coins: 250,
+        gems: 20,
+        selectedId: 0,
+        unlocked: { 0: 1, 1: 1 } // id: level
+    };
+
+    function saveState() {
+        localStorage.setItem('brawl_custom_save', JSON.stringify(state));
+        updateUI();
+    }
+
+    function updateUI() {
+        document.getElementById('ui-coins').innerText = state.coins;
+        document.getElementById('ui-gems').innerText = state.gems;
+
+        const b = BRAWLERS_DATA[state.selectedId];
+        const lvl = state.unlocked[b.id] || 1;
+        document.getElementById('lobby-icon').innerText = b.icon;
+        document.getElementById('lobby-icon').style.background = b.color;
+        document.getElementById('lobby-name').innerText = b.name;
+        document.getElementById('lobby-lvl').innerText = `Уровень ${lvl} (HP: ${b.hp + (lvl-1)*100} | Урон: ${b.dmg + (lvl-1)*25})`;
+        document.getElementById('lobby-desc').innerText = b.desc;
+
+        const upgCost = lvl * 100;
+        const upgBtn = document.getElementById('btn-upgrade');
+        upgBtn.innerText = `Улучшить (🪙 ${upgCost})`;
+        upgBtn.disabled = state.coins < upgCost;
+        upgBtn.style.opacity = state.coins < upgCost ? "0.5" : "1";
+
+        renderBrawlersGrid();
+    }
+
+    function renderBrawlersGrid() {
+        const grid = document.getElementById('brawlers-grid');
+        grid.innerHTML = '';
+        BRAWLERS_DATA.forEach(b => {
+            const isUnlocked = state.unlocked[b.id] !== undefined;
+            const isSelected = state.selectedId === b.id;
+            const card = document.createElement('div');
+            card.className = `card ${isSelected ? 'selected' : ''} ${!isUnlocked ? 'locked' : ''}`;
+            card.innerHTML = `
+                <div class="card-icon">${b.icon}</div>
+                <div class="card-name">${b.name}</div>
+                <div class="card-lvl">${isUnlocked ? 'Ур. ' + state.unlocked[b.id] : 'Закрыт'}</div>
+            `;
+            if (isUnlocked) {
+                card.onclick = () => {
+                    state.selectedId = b.id;
+                    saveState();
+                };
+            }
+            grid.appendChild(card);
+        });
+    }
+
+    function switchTab(tab, el) {
+        document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+        document.querySelectorAll('.nav-btn').forEach(n => n.classList.remove('active'));
+        document.getElementById('screen-' + tab).classList.add('active');
+        el.classList.add('active');
+    }
+
+    function upgradeCurrent() {
+        const id = state.selectedId;
+        const lvl = state.unlocked[id];
+        const cost = lvl * 100;
+        if (state.coins >= cost) {
+            state.coins -= cost;
+            state.unlocked[id]++;
+            saveState();
+        }
+    }
+
+    // Магазин и ящики
+    function openBox(type) {
+        if (type === 'small') {
+            if (state.coins < 100) return alert('Недостаточно монет!');
+            state.coins -= 100;
+        } else {
+            if (state.gems < 15) return alert('Недостаточно кристаллов!');
+            state.gems -= 15;
+        }
+
+        const lockedIds = BRAWLERS_DATA.map(b => b.id).filter(id => !state.unlocked[id]);
+        const dropChance = type === 'mega' ? 0.65 : 0.25;
+
+        if (lockedIds.length > 0 && Math.random() < dropChance) {
+            const newId = lockedIds[Math.floor(Math.random() * lockedIds.length)];
+            state.unlocked[newId] = 1;
+            alert(`🎉 НОВЫЙ БОЕЦ: ${BRAWLERS_DATA[newId].name} (${BRAWLERS_DATA[newId].icon})!`);
+        } else {
+            const rewardCoins = type === 'mega' ? 180 : 60;
+            state.coins += rewardCoins;
+            alert(`📦 Из ящика выпало: +${rewardCoins} монет!`);
+        }
+        saveState();
+    }
+
+    function buyCoins() {
+        if (state.gems < 10) return alert('Недостаточно кристаллов!');
+        state.gems -= 10;
+        state.coins += 250;
+        saveState();
+    }
+
+    // Интеграция рекламы (AdsGram с запасным вариантом)
+    function showAdsGram(onReward) {
+        if (window.Adsgram) {
+            // Замени blockId на свой ID блока из AdsGram при необходимости
+            const AdController = window.Adsgram.init({ blockId: "66010" });
+            AdController.show().then(() => {
+                onReward();
+            }).catch(() => {
+                // Фоллбэк для теста в обычном браузере
+                onReward();
+            });
+        } else {
+            onReward();
+        }
+    }
+
+    function watchAdReward() {
+        showAdsGram(() => {
+            state.coins += 100;
+            alert('Награда получена: +100 монет!');
+            saveState();
+        });
+    }
+
+    function watchAdGems() {
+        showAdsGram(() => {
+            state.gems += 5;
+            alert('Награда получена: +5 кристаллов!');
+            saveState();
+        });
+    }
+
+    // --- ИГРОВОЙ ДВИЖОК ---
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    let gameLoopId;
+    let player, enemies, bullets, keys = {}, ultCharge = 0, invisibleTimer = 0;
+
+    function startGame() {
+        document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+        document.getElementById('game-screen').classList.add('active');
+        document.getElementById('nav-bar').style.display = 'none';
+
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight - 45;
+
+        const b = BRAWLERS_DATA[state.selectedId];
+        const lvl = state.unlocked[b.id];
+
+        player = {
+            x: canvas.width / 2,
+            y: canvas.height / 2,
+            r: 20,
+            hp: b.hp + (lvl - 1) * 100,
+            maxHp: b.hp + (lvl - 1) * 100,
+            dmg: b.dmg + (lvl - 1) * 25,
+            speed: b.speed,
+            color: b.color,
+            icon: b.icon,
+            id: b.id
+        };
+
+        ultCharge = 0;
+        invisibleTimer = 0;
+        bullets = [];
+        enemies = [];
+
+        for (let i = 0; i < 5; i++) {
+            enemies.push({
+                x: Math.random() * (canvas.width - 60) + 30,
+                y: Math.random() < 0.5 ? 40 : canvas.height - 40,
+                r: 18,
+                hp: 700 + lvl * 80,
+                speed: 1.6,
+                shootCd: 60 + Math.random() * 60
+            });
+        }
+
+        updateUltBtn();
+        gameLoopId = requestAnimationFrame(updateGame);
+    }
+
+    function stopGame(win) {
+        cancelAnimationFrame(gameLoopId);
+        document.getElementById('nav-bar').style.display = 'flex';
+        switchTab('lobby', document.querySelectorAll('.nav-btn')[0]);
+
+        if (win) {
+            state.coins += 50;
+            alert('🏆 ПОБЕДА! Награда: +50 монет!');
+        } else {
+            state.coins += 10;
+            alert('💀 Поражение! Утешительный приз: +10 монет.');
+        }
+        saveState();
+    }
+
+    function updateUltBtn() {
+        const btn = document.getElementById('ult-btn');
+        if (ultCharge >= 100) btn.classList.add('ready');
+        else btn.classList.remove('ready');
+    }
+
+    function useUlt() {
+        if (ultCharge < 100) return;
+        ultCharge = 0;
+        updateUltBtn();
+
+        // Уникальные эффекты ульты
+        if (player.id === 2) { // Скатерть: лечение
+            player.hp = Math.min(player.maxHp, player.hp + 500);
+        } else if (player.id === 5) { // Хамелеон: невидимость
+            invisibleTimer = 180;
+        } else { // Залп по кругу для остальных
+            for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
+                bullets.push({
+                    x: player.x, y: player.y,
+                    vx: Math.cos(a) * 8, vy: Math.sin(a) * 8,
+                    dmg: player.dmg * 1.5, fromPlayer: true, r: 8
+                });
+            }
+        }
+    }
+
+    function shootAt(tx, ty) {
+        const angle = Math.atan2(ty - player.y, tx - player.x);
+        bullets.push({
+            x: player.x, y: player.y,
+            vx: Math.cos(angle) * 7, vy: Math.sin(angle) * 7,
+            dmg: player.dmg, fromPlayer: true, r: 6
+        });
+    }
+
+    // Управление ПК и тачскрин
+    window.addEventListener('keydown', e => keys[e.code] = true);
+    window.addEventListener('keyup', e => keys[e.code] = false);
+    canvas.addEventListener('mousedown', e => {
+        const rect = canvas.getBoundingClientRect();
+        shootAt(e.clientX - rect.left, e.clientY - rect.top);
+    });
+    canvas.addEventListener('touchstart', e => {
+        const touch = e.touches[0];
+        if (touch.clientX > canvas.width / 2) {
+            shootAt(touch.clientX, touch.clientY - 45);
+        } else {
+            player.targetX = touch.clientX;
+            player.targetY = touch.clientY - 45;
+        }
+    });
+
+    function updateGame() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Движение игрока
+        if (keys['KeyW'] || keys['ArrowUp']) player.y -= player.speed;
+        if (keys['KeyS'] || keys['ArrowDown']) player.y += player.speed;
+        if (keys['KeyA'] || keys['ArrowLeft']) player.x -= player.speed;
+        if (keys['KeyD'] || keys['ArrowRight']) player.x += player.speed;
+
+        if (player.targetX !== undefined) {
+            const dx = player.targetX - player.x;
+            const dy = player.targetY - player.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist > 5) {
+                player.x += (dx / dist) * player.speed;
+                player.y += (dy / dist) * player.speed;
+            }
+        }
+
+        player.x = Math.max(player.r, Math.min(canvas.width - player.r, player.x));
+        player.y = Math.max(player.r, Math.min(canvas.height - player.r, player.y));
+
+        if (invisibleTimer > 0) invisibleTimer--;
+
+        // Отрисовка игрока
+        ctx.save();
+        if (invisibleTimer > 0) ctx.globalAlpha = 0.35;
+        ctx.fillStyle = player.color;
+        ctx.beginPath();
+        ctx.arc(player.x, player.y, player.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.font = "20px Arial";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(player.icon, player.x, player.y);
+        ctx.restore();
+
+        // Враги
+        enemies.forEach((en, idx) => {
+            if (invisibleTimer === 0) {
+                const angle = Math.atan2(player.y - en.y, player.x - en.x);
+                en.x += Math.cos(angle) * en.speed;
+                en.y += Math.sin(angle) * en.speed;
+
+                en.shootCd--;
+                if (en.shootCd <= 0) {
+                    en.shootCd = 110;
+                    bullets.push({
+                        x: en.x, y: en.y,
+                        vx: Math.cos(angle) * 4.5, vy: Math.sin(angle) * 4.5,
+                        dmg: 120, fromPlayer: false, r: 5
+                    });
+                }
+            }
+
+            ctx.fillStyle = "#ff4d4d";
+            ctx.beginPath();
+            ctx.arc(en.x, en.y, en.r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#fff";
+            ctx.font = "11px Arial";
+            ctx.fillText(Math.ceil(en.hp), en.x, en.y - 24);
+        });
+
+        // Снаряды
+        for (let i = bullets.length - 1; i >= 0; i--) {
+            const b = bullets[i];
+            b.x += b.vx;
+            b.y += b.vy;
+
+            ctx.fillStyle = b.fromPlayer ? "#ffd700" : "#ff4d4d";
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+            ctx.fill();
+
+            if (b.x < 0 || b.x > canvas.width || b.y < 0 || b.y > canvas.height) {
+                bullets.splice(i, 1);
+                continue;
+            }
+
+            if (b.fromPlayer) {
+                for (let j = enemies.length - 1; j >= 0; j--) {
+                    const en = enemies[j];
+                    if (Math.hypot(b.x - en.x, b.y - en.y) < b.r + en.r) {
+                        en.hp -= b.dmg;
+                        bullets.splice(i, 1);
+                        ultCharge = Math.min(100, ultCharge + 25);
+                        updateUltBtn();
+                        if (en.hp <= 0) enemies.splice(j, 1);
+                        break;
+                    }
+                }
+            } else {
+                if (Math.hypot(b.x - player.x, b.y - player.y) < b.r + player.r) {
+                    player.hp -= b.dmg;
+                    bullets.splice(i, 1);
+                }
+            }
+        }
+
+        document.getElementById('hud-hp').innerText = Math.max(0, Math.ceil(player.hp));
+        document.getElementById('hud-enemies').innerText = enemies.length;
+
+        if (player.hp <= 0) return stopGame(false);
+        if (enemies.length === 0) return stopGame(true);
+
+        gameLoopId = requestAnimationFrame(updateGame);
+    }
+
+    updateUI();
+</script>
+</body>
+</html>
